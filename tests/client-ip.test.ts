@@ -33,6 +33,18 @@ test('normalizes IPv6 and IPv4-mapped client addresses', () => {
   expect(normalizeClientIp('fe80::1%eth0')).toBeNull();
 });
 
+test.each(['/api/auth/login', '/API/AUTH/LOGIN/', '/api/auth/login?source=dashboard'])(
+  'admin sign-in at %s reaches validation without a rate limit',
+  async (path) => {
+    const response = await request(app).post(path).send({});
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toBe('Username and password required');
+    expect(response.headers['ratelimit-limit']).toBeUndefined();
+    expect(response.headers['retry-after']).toBeUndefined();
+  },
+);
+
 test('clients behind the same frontend receive separate auth rate-limit buckets', async () => {
   for (let count = 0; count < 30; count++) {
     expect((await request(app).post('/api/auth/logout').set(signed('198.51.100.11'))).status).toBe(

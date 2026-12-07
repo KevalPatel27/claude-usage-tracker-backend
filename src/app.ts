@@ -55,31 +55,22 @@ app.use(express.json({ limit: '2mb' }));
 app.use(cookieParser());
 
 // ─── Rate limiting ─────────────────────────────────────────────────────────────
-const otlpLimiter = rateLimit({
-  windowMs: 60_000,
-  max: 120, // OTLP default export interval is 60s; allow bursts of 2/s
-  message: { error: 'Too many ingestion requests' },
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: (req) => {
-    // Rate limit by tracker key prefix to allow multiple devices from same IP
-    const key = req.headers['x-tracker-key'];
-    return typeof key === 'string' ? key.substring(0, 16) : clientRateLimitKey(req);
-  },
-});
+const isLoginRequest = (req: express.Request) =>
+  req.method === 'POST' && /^\/login\/?$/i.test(req.path);
 
 const apiLimiter = rateLimit({
   windowMs: 60_000,
   max: 200,
   keyGenerator: clientRateLimitKey,
-  skip: (req) => req.baseUrl === '/api/auth' && authRateLimitExempt(req),
+  skip: (req) =>
+    req.baseUrl.toLowerCase() === '/api/auth' && (isLoginRequest(req) || authRateLimitExempt(req)),
   message: { error: 'Too many requests' },
   standardHeaders: true,
   legacyHeaders: false,
 });
 
 // ─── Routes ────────────────────────────────────────────────────────────────────
-app.use('/v1', otlpLimiter, otlpRouter, historyIngestRouter);
+app.use('/v1', otlpRouter, historyIngestRouter);
 app.use('/api', (req, res, next) => {
   if (
     !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
@@ -95,7 +86,7 @@ app.use(
     windowMs: 15 * 60_000,
     max: 30,
     keyGenerator: clientRateLimitKey,
-    skip: (req) => req.method === 'GET' || authRateLimitExempt(req),
+    skip: (req) => req.method === 'GET' || isLoginRequest(req) || authRateLimitExempt(req),
     message: { error: 'Too many sign-in attempts. Please wait before trying again.' },
     standardHeaders: true,
     legacyHeaders: false,

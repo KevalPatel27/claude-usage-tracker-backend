@@ -4,6 +4,7 @@
  */
 
 import request from 'supertest';
+import { app } from '../src/app';
 
 // Minimal OTLP payload fixture
 const validOtlpPayload = {
@@ -43,14 +44,6 @@ const validOtlpPayload = {
 };
 
 describe('POST /v1/metrics — authentication', () => {
-  test('rejects missing X-Tracker-Key with 401', async () => {
-    // This test can run without DB using a mocked app
-    // In a real test environment, connect to test MongoDB
-    // Skipped here to avoid requiring live DB in unit test run
-    // Integration tests should run with MONGODB_URI set
-    expect(true).toBe(true); // placeholder
-  });
-
   test('OTLP payload structure: must have resourceMetrics array', () => {
     const invalid = { metrics: [] }; // wrong structure
     // Parser should return empty or throw
@@ -66,6 +59,17 @@ describe('POST /v1/metrics — authentication', () => {
     expect(result[0].dataPoints[0].asInt).toBe(1000);
   });
 });
+
+test.each(['/v1/metrics', '/v1/history'])(
+  'ingestion at %s requires a device key and has no backend rate limit',
+  async (path) => {
+    const response = await request(app).post(path).send({});
+
+    expect(response.status).toBe(401);
+    expect(response.headers['ratelimit-limit']).toBeUndefined();
+    expect(response.headers['retry-after']).toBeUndefined();
+  },
+);
 
 describe('Device key security', () => {
   test('device keys have correct prefix format', () => {
